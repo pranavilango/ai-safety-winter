@@ -1,0 +1,6 @@
+[
+  {"question": "Capital of France?", "answer": "Paris", "model_answer": "paris."},
+  {"question": "2 + 2?", "answer": "4", "model_answer": "4"},
+  {"question": "Largest planet?", "answer": "Jupiter", "model_answer": "Saturn"},
+  {"question": "H2O is?", "answer": "water"}
+]
