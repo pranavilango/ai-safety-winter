@@ -327,7 +327,16 @@ check("T5 train", _test)
 # Use TinyMLP(2, 32, 2), F.cross_entropy(logits, labels) and t.optim.Adam(..., lr=0.01).
 # logits has shape (batch, 2). labels are integers with shape (batch,).
 def train_classifier(model, x, labels, steps=500):
-    raise NotImplementedError
+    optimizer = t.optim.Adam(model.parameters(), lr=0.01)
+    losses = []
+    for _ in range(steps):
+        logits = model(x)
+        loss = F.cross_entropy(logits, labels)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
 
 
 def _test():
