@@ -205,15 +205,15 @@ check("N9 attention", _test)
 
 # %% T0. Predict, then run
 x = t.arange(6).reshape(2, 3)
-# print(x.dtype)                         int or float?
-# print(x.sum(dim=0), x.sum(dim=1))      dim is PyTorch's word for axis
-# row = x[0]; row[0] = 99; print(x)      view or copy?
-# print(x.mean())                        this fails. Read the error.
+# print(x.dtype)                         int64
+# print(x.sum(dim=0), x.sum(dim=1))      tensor[(3, 5, 7)] tensor[([3], [12])]
+# row = x[0]; row[0] = 99; print(x)      view; change seen in x too
+# print(x.mean())                        not along a certain axis (dim in this case)
 
 
 # %% T1. mean_rows: the mean of each row of an INTEGER tensor
 def mean_rows(x):
-    raise NotImplementedError
+    return t.mean(x, dim=-1, dtype=float)
 
 
 def _test():
@@ -224,7 +224,11 @@ check("T1 mean_rows", _test)
 # %% T2. slope: use autograd to get the derivative of x**3 + 2x at a number
 # Steps: make a float tensor with requires_grad=True, compute y, call y.backward(), read .grad
 def slope(value):
-    raise NotImplementedError
+    x = t.tensor(value, requires_grad=True)
+    y = (x ** 3) + (2 * x)
+    y.backward()
+    return x.grad
+
 
 
 def _test():
@@ -241,10 +245,12 @@ check("T2 slope", _test)
 # Why nn.Parameter and not a plain tensor? The second test shows you.
 class MyLinear(nn.Module):
     def __init__(self, n_in, n_out):
-        raise NotImplementedError
+        super().__init__()
+        self.weight = nn.Parameter(t.randn(n_out, n_in) / n_in ** 0.5)
+        self.bias = nn.Parameter(t.zeros(n_out,))
 
     def forward(self, x):
-        raise NotImplementedError
+        return (x @ self.weight.t()) + self.bias
 
 
 def _test():
@@ -260,10 +266,18 @@ check("T3 MyLinear", _test)
 # For ReLU use t.relu(x), or write it yourself.
 class TinyMLP(nn.Module):
     def __init__(self, n_in, n_hidden, n_out):
-        raise NotImplementedError
+        super().__init__()
+        self.flatten = nn.Flatten()
+        self.linear_relu_stack = nn.Sequential(
+            MyLinear(n_in, n_hidden),
+            nn.ReLU(),
+            MyLinear(n_hidden, n_out)
+        )
 
     def forward(self, x):
-        raise NotImplementedError
+        x = self.flatten(x)
+        logits = self.linear_relu_stack(x)
+        return logits
 
 
 def _test():
@@ -281,7 +295,17 @@ check("T4 TinyMLP", _test)
 #   4. backward     5. optimizer step                 6. save loss.item() in a list
 # Return the list. A loop is allowed here.
 def train(model, x, y, lr, steps):
-    raise NotImplementedError
+    optimizer = t.optim.SGD(model.parameters(), lr=lr)
+    losses = []
+    for step in range(steps):
+        pred = model(x)
+        loss = ((pred - y) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
+
 
 
 def _test():
