@@ -152,7 +152,246 @@ def sample_distribution(probs: Tensor, n: int) -> Tensor:
 
     Use t.rand and t.cumsum to do this without any explicit loops.
     """
-    raise NotImplementedError()
+    probs_sum = probs.cumsum(dim=0)[:-1]
+    return (t.rand(n).reshape(n, 1) > einops.repeat(probs_sum, "(1 w) -> repeat w", repeat=n)).sum(dim=1).T
 
 
 tests.test_sample_distribution(sample_distribution)
+
+# %%
+def classifier_accuracy(scores: Tensor, true_classes: Tensor) -> Tensor:
+    """Return the fraction of inputs for which the maximum score corresponds to the true class for that input.
+
+    scores: shape (batch, n_classes). A higher score[b, i] means that the classifier thinks class i is more likely.
+    true_classes: shape (batch, ). true_classes[b] is an integer from [0...n_classes).
+
+    Use t.argmax.
+    """
+    bt = scores.argmax(dim=-1).T == true_classes
+    return bt.sum(dim=-1) / len(true_classes)
+
+
+tests.test_classifier_accuracy(classifier_accuracy)
+
+# %%
+def total_price_indexing(prices: Tensor, items: Tensor) -> float:
+    """Given prices for each kind of item and a tensor of items purchased, return the total price.
+
+    prices: shape (k, ). prices[i] is the price of the ith item.
+    items: shape (n, ). A 1D tensor where each value is an item index from [0..k).
+
+    Use integer array indexing. The below document describes this for NumPy but it's the same in PyTorch:
+
+    https://numpy.org/doc/stable/user/basics.indexing.html#integer-array-indexing
+    """
+    assert items.max() < prices.shape[0]
+    return prices[items].sum().item()
+
+
+tests.test_total_price_indexing(total_price_indexing)
+
+# %%
+def gather_2d(matrix: Tensor, indexes: Tensor) -> Tensor:
+    """Perform a gather operation along the second dimension.
+
+    matrix: shape (m, n)
+    indexes: shape (m, k)
+
+    Return: shape (m, k). out[i][j] = matrix[i][indexes[i][j]]
+
+    For this problem, the test already passes and it's your job to write at least three asserts relating the arguments and the output. This is a tricky function and worth spending some time to wrap your head around its behavior.
+
+    See: https://pytorch.org/docs/stable/generated/torch.gather.html?highlight=gather#torch.gather
+    """
+    assert matrix.ndim == indexes.ndim
+    assert matrix.shape[0] >= indexes.shape[0]
+
+    out = matrix.gather(1, indexes)
+    assert out.shape == indexes.shape
+
+    return out
+
+
+tests.test_gather_2d(gather_2d)
+
+# %%
+def total_price_gather(prices: Tensor, items: Tensor) -> float:
+    """Compute the same as total_price_indexing, but use torch.gather."""
+    assert items.max() < prices.shape[0]
+    return t.gather(prices, -1, items).sum().item()
+
+
+tests.test_total_price_gather(total_price_gather)
+
+# %%
+def integer_array_indexing(matrix: Tensor, coords: Tensor) -> Tensor:
+    """Return the values at each coordinate using integer array indexing.
+
+    For details on integer array indexing, see:
+    https://numpy.org/doc/stable/user/basics.indexing.html#integer-array-indexing
+
+    matrix: shape (d_0, d_1, ..., d_{n-1})
+    coords: shape (batch, n)
+
+    Return: (batch, )
+    """
+    return matrix[tuple(coords.T)]
+    
+tests.test_integer_array_indexing(integer_array_indexing)
+
+# %%
+def batched_logsumexp(matrix: Tensor) -> Tensor:
+    """For each row of the matrix, compute log(sum(exp(row))) in a numerically stable way.
+
+    matrix: shape (batch, n)
+
+    Return: (batch, ). For each i, out[i] = log(sum(exp(matrix[i]))).
+
+    Do this without using PyTorch's logsumexp function.
+
+    A couple useful blogs about this function:
+    - https://leimao.github.io/blog/LogSumExp/
+    - https://gregorygundersen.com/blog/2020/02/09/log-sum-exp/
+    """
+    new_mtx = matrix.max(dim=-1, keepdim=True).values
+    exp_mtx = t.exp(matrix - new_mtx)
+    return new_mtx.squeeze(-1) + t.log(exp_mtx.sum(dim=-1))
+
+
+tests.test_batched_logsumexp(batched_logsumexp)
+
+# %%
+def batched_softmax(matrix: Tensor) -> Tensor:
+    """For each row of the matrix, compute softmax(row).
+
+    Do this without using PyTorch's softmax function.
+    Instead, use the definition of softmax: https://en.wikipedia.org/wiki/Softmax_function
+    As with logsumexp, subtract each row's maximum first to avoid overflow if the row contains large values.
+
+    matrix: shape (batch, n)
+
+    Return: (batch, n). For each i, out[i] should sum to 1.
+    """
+    new_mtx = matrix.max(dim=-1, keepdim=True).values
+    exp_mtx = t.exp(matrix - new_mtx)
+    return exp_mtx / exp_mtx.sum(dim=-1, keepdim=True)
+
+
+tests.test_batched_softmax(batched_softmax)
+
+# %%
+def batched_logsoftmax(matrix: Tensor) -> Tensor:
+    """Compute log(softmax(row)) for each row of the matrix.
+
+    matrix: shape (batch, n)
+
+    Return: (batch, n).
+
+    Do this without using PyTorch's logsoftmax function.
+    For each row, subtract the maximum first to avoid overflow if the row contains large values.
+    """
+    return matrix - batched_logsumexp(matrix).unsqueeze(dim=1)
+
+
+tests.test_batched_logsoftmax(batched_logsoftmax)
+
+# %%
+def batched_cross_entropy_loss(logits: Tensor, true_labels: Tensor) -> Tensor:
+    """Compute the cross entropy loss for each example in the batch.
+
+    logits: shape (batch, classes). logits[i][j] is the unnormalized prediction for example i and class j.
+    true_labels: shape (batch, ). true_labels[i] is an integer index representing the true class for example i.
+
+    Return: shape (batch, ). out[i] is the loss for example i.
+
+    Hint: convert the logits to log-probabilities using your batched_logsoftmax from above.
+    Then the loss for an example is just the negative of the log-probability that the model assigned to the true class. Use torch.gather to perform the indexing.
+    """
+    assert logits.shape[0] == true_labels.shape[0]
+    assert true_labels.max() < logits.shape[1]
+    log_probs = batched_logsoftmax(logits)
+    return (log_probs.gather(-1, true_labels.unsqueeze(-1))).squeeze(-1) * -1
+
+
+tests.test_batched_cross_entropy_loss(batched_cross_entropy_loss)
+
+# %%
+def collect_rows(matrix: Tensor, row_indexes: Tensor) -> Tensor:
+    """Return a 2D matrix whose rows are taken from the input matrix in order according to row_indexes.
+
+    matrix: shape (m, n)
+    row_indexes: shape (k,). Each value is an integer in [0..m).
+
+    Return: shape (k, n). out[i] is matrix[row_indexes[i]].
+    """
+    return matrix[row_indexes]
+
+
+tests.test_collect_rows(collect_rows)
+
+# %%
+def collect_columns(matrix: Tensor, column_indexes: Tensor) -> Tensor:
+    """Return a 2D matrix whose columns are taken from the input matrix in order according to column_indexes.
+
+    matrix: shape (m, n)
+    column_indexes: shape (k,). Each value is an integer in [0..n).
+
+    Return: shape (m, k). out[:, i] is matrix[:, column_indexes[i]].
+    """
+    assert column_indexes.max() < matrix.shape[1]
+    return matrix[:, column_indexes]
+
+
+tests.test_collect_columns(collect_columns)
+
+# %%
+def einsum_trace(mat: np.ndarray):
+    """
+    Returns the same as `np.trace`.
+    """
+    return einops.einsum(mat, "i i ->")
+
+
+tests.test_einsum_trace(einsum_trace)
+
+# %%
+def einsum_mv(mat: np.ndarray, vec: np.ndarray):
+    """
+    Returns the same as `np.matmul`, when `mat` is a 2D array and `vec` is 1D.
+    """
+    return einops.einsum(mat, vec, "i j, j -> i")
+
+
+tests.test_einsum_mv(einsum_mv)
+
+# %%
+def einsum_mm(mat1: np.ndarray, mat2: np.ndarray):
+    """
+    Returns the same as `np.matmul`, when `mat1` and `mat2` are both 2D arrays.
+    """
+    return einops.einsum(mat1, mat2, "i j, j k -> i k")
+
+
+tests.test_einsum_mm(einsum_mm)
+
+# %%
+def einsum_inner(vec1: np.ndarray, vec2: np.ndarray):
+    """
+    Returns the same as `np.inner`.
+    """
+    return einops.einsum(vec1, vec2, "i, i ->")
+
+
+tests.test_einsum_inner(einsum_inner)
+
+# %%
+def einsum_outer(vec1: np.ndarray, vec2: np.ndarray):
+    """
+    Returns the same as `np.outer`.
+    """
+    return einops.einsum(vec1, vec2, "i, j -> i j")
+
+
+tests.test_einsum_outer(einsum_outer)
+
+# %%
